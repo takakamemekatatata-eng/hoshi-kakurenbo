@@ -1,0 +1,113 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>星のかくれんぼ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1230;color:#f5f5ff;font:16px system-ui,sans-serif;text-align:center}canvas{position:fixed;inset:0;width:100%;height:100%;z-index:-1;image-rendering:pixelated}
+main{width:min(94vw,480px);margin:auto;padding:clamp(14px,4vh,50px) 0 24px}
+header,.row,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:clamp(23px,5.8vw,30px);letter-spacing:.07em;margin:0;font-weight:850;text-shadow:0 3px #403882}h1 b,.gold{color:#ffda72}
+button{font:inherit;color:inherit;background:#1a2450;border:1px solid #475584;border-radius:12px;padding:10px;cursor:pointer;touch-action:manipulation;font-size:14px;font-weight:650}
+button:hover{filter:brightness(1.23)}button:active{transform:scale(.95)}button:disabled{opacity:.5;cursor:default}
+nav{margin:20px 0 15px;padding:4px;background:#090f2cc9;border:1px solid #374374;border-radius:15px;gap:2px}
+nav button{flex:1;padding:9px 0;background:none;border-color:transparent;color:#c5cbea}
+nav .on{background:#4953a3;color:white;border-color:#737fcc}
+.row{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;padding:0 5px 10px;text-shadow:0 1px 4px #080c22}
+#board{display:grid;gap:4px;background:#101737;padding:9px;border:1px solid #6570a0;border-radius:18px;box-shadow:0 8px 0 #080f2c,0 16px 40px #060e3270;user-select:none}
+#board>*{display:grid;place-items:center;aspect-ratio:1;border-radius:8px;padding:0;font:bold var(--fs) system-ui}
+#board button{background:linear-gradient(#303f79,#2a366a);border:1px solid #465590;box-shadow:inset 0 -3px #202b59}
+#board .num{background:#161f46;color:#b8dfff;border:1px solid #303d68}
+#board .done{color:#71e3ca}#board .maybe{color:#82f4ed;background:#233f63}#board .mark{color:#939ec7}#board .star{background:#594564;color:#ffdc70;border-color:#d69a63;text-shadow:0 0 13px #ffc34677;font-size:calc(var(--fs)*1.25)}
+#board .bad{color:#ff989d;border:2px solid #ff7b8d}#board .focus{outline:2px solid #ffda72;outline-offset:-3px}
+#msg{font-size:14px;margin:18px 0 12px;text-shadow:0 1px 5px #080c29;background:#101536cf;border-radius:10px;padding:9px 3px;line-height:1.6}
+footer button{flex:1;padding:12px 0;background:#18214bf5}footer .on,.primary{background:#ffda76;color:#302349;border-color:#ffe8a4}
+footer #maybe.on{background:#82f4ed;color:#102846;border-color:#aaffff}@media(max-width:370px){footer button{font-size:12px;letter-spacing:-.04em}}dialog{color:white;background:#19234c;border:1px solid #616fa4;border-radius:20px;width:min(90vw,380px);padding:24px;line-height:1.8}dialog::backdrop{background:#050925ba}dialog p{text-align:left}dialog h2{margin:0}dialog button{margin:6px}
+@media(min-width:550px){main{width:clamp(365px,54vh,480px)}}
+@media(max-width:410px){button,nav button,#msg{font-size:13px}#board{gap:3px;padding:6px}footer{gap:4px}}
+</style>
+<canvas id="sky"></canvas>
+<main><header><h1><b>✦</b> 星のかくれんぼ</h1><button id="help">？ 遊び方</button></header>
+<nav><button>やさしい</button><button>ふつう</button><button>むずかしい</button></nav>
+<div class="row"><span id="count" class="gold"></span><span id="time"></span><button id="next">⟳ 別の問題</button></div>
+<div id="board"></div>
+<div id="msg" aria-live="polite"></div>
+<footer><button id="pen">✕ メモ</button><button id="maybe">？ 保留</button><button id="undo">↶ 戻す</button><button id="check">✓ 確認</button><button id="hint">✧ ヒント</button></footer></main>
+<dialog id="pop"></dialog>
+<script src="game.js"></script><script>
+const $=id=>document.getElementById(id),board=$('board'),pop=$('pop'),tabs=[...document.querySelectorAll('nav button')]
+let n,grid,answer,cells,historyList,memo,start,elapsed,won,hints,focusId
+function clock(t){return [Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':')}
+function tick(){if(start&&!won)elapsed=Math.floor((Date.now()-start)/1000);$('time').textContent='◷ '+clock(elapsed)}
+setInterval(tick,250)
+function fresh(size){
+ n=size;let q;do{q=generate(n)}while(String(q.answer)===String(answer))
+ ;({grid,answer}=q);cells=grid.map(()=>0);historyList=[];memo=1;won=false;start=elapsed=hints=0;focusId=-1;tick()
+ tabs.forEach((b,i)=>b.classList.toggle('on',i===n-5))
+ board.style.gridTemplateColumns='repeat('+n+',1fr)'
+ board.style.setProperty('--fs','min('+13/n+'rem,'+40/n+'vw)')
+ board.replaceChildren(...grid.map((v,i)=>{
+ let b=document.createElement(v===null?'button':'div')
+ if(v===null){b.onclick=()=>move(i,memo);b.oncontextmenu=e=>{e.preventDefault();move(i,2)}}
+ return b}))
+ draw()
+}
+function draw(message){
+ let stars=cells.flatMap((v,i)=>v===1?[i]:[])
+ $('count').textContent='★ '+stars.length+' / '+n
+ $('undo').disabled=!historyList.length||won
+ for(let [id,value] of [['pen',2],['maybe',3]]){
+  $(id).classList.toggle('on',memo===value)
+  $(id).setAttribute('aria-pressed',memo===value)
+ }
+ let bad=false
+ grid.forEach((v,i)=>{
+ let b=board.children[i],k=stars.filter(j=>near(i,j,n)).length
+ let err=v===null?cells[i]===1&&stars.some(j=>j!==i&&(j%n===i%n||Math.floor(j/n)===Math.floor(i/n))):k>v
+ bad||=err
+ b.className=(v===null?['','star','mark','maybe'][cells[i]]:'num'+(v===k?' done':''))+(err?' bad':'')+(i===focusId?' focus':'')
+ b.textContent=v??['','★','×','?'][cells[i]]
+ b.setAttribute('aria-label',(Math.floor(i/n)+1)+'行'+(i%n+1)+'列 '+(b.textContent||'空欄'))
+ })
+ $('msg').innerHTML=message||(bad?'赤いマスを確認しよう。星が多すぎるよ。':memo===3?'迷うマスに ？ をつけよう。<br>「？ 保留」をもう一度押すと星に戻るよ。':memo===2?'メモ中。置けないマスに × をつけよう。<br>もう一度「メモ」を押すと星に戻るよ。':'縦・横に <b class="gold">★</b> を１つずつ。マスを押して置こう。<br>数字は、斜めを含む周囲８マスの星の数。')
+ if(!won&&stars.length===n&&answer.every(i=>cells[i]===1)){
+ tick();won=true;record()
+ }
+}
+function move(i,v,tip){
+ if(won)return
+ if(!start)start=Date.now()
+ historyList.push(cells.slice());cells[i]=cells[i]===v?0:v;focusId=tip?i:-1;draw(tip)
+}
+function modal(html,actions){
+ pop.innerHTML=html
+ for(let [label,fn] of actions){
+ let b=document.createElement('button');b.textContent=label;b.className=fn?'primary':'';b.onclick=()=>{pop.close();fn?.()};pop.append(b)
+ }
+ pop.showModal()
+}
+function record(){
+ let best=null
+ try{let key='hoshi-v1-'+n;best=localStorage.getItem(key);if(!hints&&(best===null||elapsed<+best)){best=elapsed;localStorage.setItem(key,best)}}catch{}
+ modal('<h2 class="gold">✦ 全部見つけた！ ✦</h2><h2>'+clock(elapsed)+'</h2>'+tabs[n-5].textContent+' ・ ヒント '+hints+' 回<br>'+(best!==null?'ヒントなし最速 '+clock(+best):'')+'<br><br>',[['盤面を見る'],['次の問題',()=>fresh(n)]])
+}
+function change(size){
+ if(!won&&cells.some(Boolean))modal('<h2>新しい問題にする？</h2><p>今の盤面はリセットされます。</p>',[['続ける'],['新しい問題',()=>fresh(size)]])
+ else fresh(size)
+}
+tabs.forEach((b,i)=>b.onclick=()=>{if(n!==5+i)change(5+i)})
+$('next').onclick=()=>change(n)
+function toggleMode(value){
+ if(!won){memo=memo===value?1:value;focusId=-1;draw()}
+}
+$('pen').onclick=()=>toggleMode(2)
+$('maybe').onclick=()=>toggleMode(3)
+$('undo').onclick=()=>{cells=historyList.pop();focusId=-1;draw()}
+function wrong(){return cells.findIndex((v,i)=>(v===1||v===2)&&(v===1)!==answer.includes(i))}
+$('check').onclick=()=>{focusId=-1;draw(won?'クリア済み！':wrong()<0?'★ と × に間違いはないよ。？ は判定の対象外だよ。':'★ か × に間違いがあるよ。')}
+$('hint').onclick=()=>{
+ if(won)return
+ hints++;let i=wrong()
+ if(i>=0){focusId=i;draw('黄色い枠の印を消してみよう。');return}
+ move(answer.find(i=>cells[i]!==1),1,'黄色い枠のマスに星を１つ置いたよ。')
+}
+$('help').onclick=()=>modal('<h2 class="gold">星のかくれんぼ</h2><p>各行・各列に星を１つずつ置こう。星どうしが斜めに並んでもOK。</p><p>数字は周り８マスにある星の数。たとえば「０」の周りには星を置けないよ。数字は条件を満たすと緑に変わるよ。</p><p>タップで星を置き、もう一度で消去。置けないマスは「× メモ」か右クリック、迷うマスは「？ 保留」。同じボタンをもう一度押すと星に戻るよ。</p><p>？ は正誤判定に含まれず、残したままクリアできるよ。</p><p>最初の一手から計測。時間制限はなし！</p>',[['わかった']])
+fresh(5)
+</script>
+<script src="sky.js"></script></html>
